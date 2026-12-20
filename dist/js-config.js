@@ -210,6 +210,9 @@ class JsConfig {
   /**
    * Creates a multi-list type description
    * Selected configuration can be 0 to N values of the listed values.
+   * In the configuration table, selected options expose their selection time
+   * through the data-selection-time attribute. Values read from the table
+   * are returned in selection order.
    *
    * @param  {string[]} values - list of possible string values
    * @param  {number} [min] - minimum number of configured values
@@ -226,7 +229,7 @@ class JsConfig {
       multiple: true,
       min: min,
       max: max,
-      eq: (v1, v2) => JSON.stringify(v1?.toSorted()) == JSON.stringify(v2?.toSorted()),
+      eq: (v1, v2) => JSON.stringify(v1) === JSON.stringify(v2),
       isValid: v => {
         if (!Array.isArray(v)) {
           return false;
@@ -465,6 +468,29 @@ class JsConfig {
 
       tr.insertAdjacentHTML("beforeend", `<td title="${item.readableDesc}">${input}</td>`);
       item.input = tr.querySelector("#" + name);
+      if (type.multiple) {
+        let selectionTime = Date.now();
+        for (const value of val) {
+          const option = Array.from(item.input.options).find(option =>
+            option.value === value && option.selected && !option.hasAttribute("data-selection-time")
+          );
+          if (option) {
+            option.setAttribute("data-selection-time", selectionTime++);
+          }
+        }
+        item.input.addEventListener("change", () => {
+          for (const option of item.input.options) {
+            if (option.selected) {
+              if (!option.hasAttribute("data-selection-time")) {
+                selectionTime = Math.max(Date.now(), selectionTime);
+                option.setAttribute("data-selection-time", selectionTime++);
+              }
+            } else {
+              option.removeAttribute("data-selection-time");
+            }
+          }
+        });
+      }
       if (jsc.#options?.autoSave) {
         item.input.addEventListener("change", () => { jsc.readConfigTable(); });
       }
@@ -507,10 +533,13 @@ class JsConfig {
 
         case JsConfig.#TYPE_LIST:
           if (type.multiple) {
-            v = [];
-            document.querySelectorAll(`#${input.id} option:checked`).forEach(option => {
-              v.push(option.value);
-            });
+            v = Array.from(input.options)
+              .filter(option => option.selected)
+              .sort((a, b) =>
+                Number(a.getAttribute("data-selection-time")) -
+                Number(b.getAttribute("data-selection-time"))
+              )
+              .map(option => option.value);
           } else {
             v = input.value;
           }
